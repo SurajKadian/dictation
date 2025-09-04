@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dictation Helper</title>
+  <meta name="theme-color" content="#000">
+  <style>
+    :root {
+      --bg: #000;
+      --panel: #000;
+      --accent: #5eead4;
+      --muted: #9aa4b2;
+      --text: #e6edf3;
+    }
+
+    html,
+    body {
+      height: 90%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+
+    .wrap {
+      max-width: 900px;
+      margin: 28px auto;
+      padding: 0 16px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      margin: 0 0 14px;
+      letter-spacing: .4px;
+      color: #fff;
+    }
+
+    label {
+      display: block;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin: 12px 0 6px;
+    }
+
+    textarea,
+    input[type="number"] {
+      width: 100%;
+      box-sizing: border-box;
+      background: #0e1520;
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 10px 12px;
+      outline: none;
+      transition: border-color .2s ease;
+    }
+
+    textarea:focus,
+    input[type="number"]:focus {
+      border-color: var(--accent);
+    }
+
+    textarea {
+      min-height: 120px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: end;
+      margin-top: 10px;
+    }
+
+    .btn {
+      background: linear-gradient(135deg, #18c9b6 0%, #4ade80 60%, #c8ffb2 120%);
+      color: #07221c;
+      font-weight: 700;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 18px;
+      cursor: pointer;
+      box-shadow: 0 8px 18px rgba(24, 201, 182, .25);
+      transition: transform .06s ease;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .bar {
+      margin-top: 18px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .hint {
+      opacity: .8;
+    }
+
+    .scroller {
+      margin-top: 18px;
+      background: #0b111a;
+      border: 1px solid rgba(255, 255, 255, .06);
+      border-radius: 14px;
+      height: 92px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .track {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      transform: translateY(-50%) translateX(0);
+      white-space: nowrap;
+      will-change: transform;
+      padding: 0 16px;
+      font-size: clamp(22px, 4.2vw, 36px);
+      line-height: 1.2;
+    }
+
+    .divider {
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .08), transparent);
+      margin: 16px 0 12px;
+    }
+
+    .stat {
+      font-variant-numeric: tabular-nums;
+      color: #c7d2df;
+    }
+
+    .kbd {
+      border: 1px solid rgba(255, 255, 255, .18);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: .85em;
+      color: #cbd5e1;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <h1>Dictation Helper</h1>
+      <label for="para">Paragraph</label>
+      <textarea id="para" placeholder="Paste or type your paragraph here..."></textarea>
+
+      <div class="row">
+        <div>
+          <label for="wpm">Speed (words per minute)</label>
+          <input id="wpm" type="number" min="10" max="1000" step="10" value="180" />
+        </div>
+        <button id="startBtn" class="btn">Start</button>
+      </div>
+
+      <div class="bar">
+        <div><span class="muted">Words:</span> <span id="wordCount" class="stat">0</span></div>
+        <div>•</div>
+        <div><span class="muted">Duration:</span> <span id="duration" class="stat">0.0s</span></div>
+        <div>•</div>
+        <div class="hint">Press <span class="kbd">Space</span> to Pause/Resume</div>
+        <div>•</div>
+        <div class="hint">Press <span class="kbd">R</span> to Restart</div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="scroller" id="scroller" aria-live="off">
+        <div class="track" id="track"></div>
+      </div>
+    </div>
+
+  <script>
+    (() => {
+      const paraEl = document.getElementById('para');
+      const wpmEl = document.getElementById('wpm');
+      const startBtn = document.getElementById('startBtn');
+      const scroller = document.getElementById('scroller');
+      const track = document.getElementById('track');
+      const wordCountEl = document.getElementById('wordCount');
+      const durationEl = document.getElementById('duration');
+
+      let anim = null;
+      let lastSourceText = '';
+      let lastWpm = 0;
+
+      function normalizeText(text) {
+        return text
+          .replace(/\r?\n+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      function countWords(text) {
+        if (!text) return 0;
+        return text.split(/\s+/).filter(Boolean).length;
+      }
+
+      function startScroll() {
+        const txt = normalizeText(paraEl.value);
+        if (!txt) {
+          alert('Please enter a paragraph.');
+          return;
+        }
+        const wpm = Math.max(10, Math.min(1000, Number(wpmEl.value) || 0));
+        wpmEl.value = wpm;
+
+        // Update stats
+        const words = countWords(txt);
+        wordCountEl.textContent = String(words);
+        const seconds = words * (60 / wpm);
+        durationEl.textContent = seconds.toFixed(1) + 's';
+
+        // Render content as a single line
+        track.textContent = txt;
+
+        // Force layout so scrollWidth is measured correctly
+        track.style.transform = 'translateY(-50%) translateX(0px)';
+        void track.offsetWidth; // reflow
+
+        // Measure sizes
+        const containerWidth = scroller.clientWidth;
+        const contentWidth = track.scrollWidth;
+
+        // From just outside right edge to fully past the left edge
+        const fromX = containerWidth;
+        const toX = -contentWidth;
+
+        // Cancel any existing animation
+        if (anim) {
+          anim.cancel();
+          anim = null;
+        }
+
+        // Use Web Animations API for precise timing
+        anim = track.animate(
+          [
+            { transform: `translateY(-50%) translateX(${fromX}px)` },
+            { transform: `translateY(-50%) translateX(${toX}px)` }
+          ],
+          {
+            duration: Math.max(100, seconds * 1000),
+            easing: 'linear',
+            fill: 'forwards'
+          }
+        );
+
+        lastSourceText = txt;
+        lastWpm = wpm;
+      }
+
+      function pauseOrResume() {
+        if (!anim) return;
+        if (anim.playState === 'running') anim.pause();
+        else if (anim.playState === 'paused') anim.play();
+      }
+
+      function restart() {
+        if (!lastSourceText) return;
+        // Put last text back (in case user edited)
+        paraEl.value = lastSourceText;
+        wpmEl.value = lastWpm;
+        startScroll();
+      }
+
+      startBtn.addEventListener('click', startScroll);
+
+      // Keyboard shortcuts: Space to pause/resume, R to restart
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          pauseOrResume();
+        } else if (e.key.toLowerCase() === 'r') {
+          restart();
+        }
+      });
+
+      // Demo text for quick try
+      const demo = "This is a sample dictation line. Paste your own paragraph above, set words per minute, and press Start to see a smooth, continuous scroll timed to your chosen speed.";
+      paraEl.placeholder = demo;
+    })();
+  </script>
+</body>
+
+</html>
